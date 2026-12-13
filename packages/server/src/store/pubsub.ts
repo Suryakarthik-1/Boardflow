@@ -17,6 +17,7 @@ export interface PubSub {
   subscribe(
     channel: string,
     handler: (message: Uint8Array) => void,
+    onReconnect?: () => Promise<void>,
   ): Promise<void>;
   unsubscribe(channel: string): Promise<void>;
   close(): Promise<void>;
@@ -50,38 +51,49 @@ export class InMemoryPubSub implements PubSub {
 export class RedisPubSub implements PubSub {
   private publisher?: Redis;
   private subscriber?: Redis;
+  private handlers = new Map<string, { message: (bytes: Uint8Array) => void; reconnect?: () => Promise<void> }>();
 
-  constructor(private readonly url: string) {}
+  constructor(private readonly url: string, private readonly namespace = "boardflow") {}
 
   private ensure() {
     // ioredis needs separate connections for publish and subscribe.
-    this.publisher ??= new Redis(this.url);
-    this.subscriber ??= new Redis(this.url);
+    if (this.subscriber) return;
+    this.publisher = new Redis(this.url, { maxRetriesPerRequest: 2 });
+    this.subscriber = new Redis(this.url, { autoResubscribe: false, maxRetriesPerRequest: 2 });
+    for (const client of [this.publisher, this.subscriber]) client.on("error", (err) => console.error("Redis connection error:", err.message));
+    this.subscriber.on("messageBuffer", (channel, bytes) => this.handlers.get(channel.toString())?.message(bytes));
+    this.subscriber.on("ready", () => {
+      for (const [channel, handler] of this.handlers) {
+        void this.subscriber!.subscribe(channel).then(handler.reconnect).catch((err) => console.error("Redis resubscribe failed:", err));
+      }
+    });
   }
 
   async publish(channel: string, message: Uint8Array) {
     this.ensure();
-    await this.publisher!.publish(channel, Buffer.from(message));
+    await this.publisher!.publish(`${this.namespace}:${channel}`, Buffer.from(message));
   }
 
   async subscribe(
     channel: string,
     handler: (message: Uint8Array) => void,
+    onReconnect?: () => Promise<void>,
   ) {
     this.ensure();
-    await this.subscriber!.subscribe(channel);
-    // `messageBuffer` yields raw bytes (not a utf8-decoded string), so binary
-    // Yjs updates round-trip without corruption.
-    this.subscriber!.on("messageBuffer", (ch, msg) => {
-      if (ch.toString() === channel) handler(msg);
-    });
+    const key = `${this.namespace}:${channel}`;
+    this.handlers.set(key, { message: handler, reconnect: onReconnect });
+    try { await this.subscriber!.subscribe(key); }
+    catch (err) { this.handlers.delete(key); throw err; }
   }
 
   async unsubscribe(channel: string) {
-    await this.subscriber?.unsubscribe(channel);
+    const key = `${this.namespace}:${channel}`;
+    this.handlers.delete(key);
+    await this.subscriber?.unsubscribe(key);
   }
 
   async close() {
+    this.handlers.clear();
     this.publisher?.disconnect();
     this.subscriber?.disconnect();
   }
@@ -89,6 +101,6 @@ export class RedisPubSub implements PubSub {
 
 export function createPubSub(config: Config): PubSub {
   return config.REDIS_URL
-    ? new RedisPubSub(config.REDIS_URL)
+    ? new RedisPubSub(config.REDIS_URL, `boardflow:${config.MONGODB_DB}`)
     : new InMemoryPubSub();
 }

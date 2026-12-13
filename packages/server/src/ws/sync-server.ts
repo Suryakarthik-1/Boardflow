@@ -5,7 +5,8 @@ import { decoding, encoding } from "lib0";
 import * as syncProtocol from "y-protocols/sync";
 import * as awarenessProtocol from "y-protocols/awareness";
 import { Awareness } from "y-protocols/awareness";
-import { applyUpdate, type Doc } from "yjs";
+import type { Doc } from "yjs";
+import type { Role } from "@boardflow/shared";
 import type { RoomManager } from "./rooms.js";
 import type { PubSub } from "../store/pubsub.js";
 
@@ -22,10 +23,8 @@ import type { PubSub } from "../store/pubsub.js";
  * vice-versa. That is what lets an offline client replay its edits on
  * reconnection and end up with the exact same document as everyone else.
  *
- * With a `PubSub` configured, each instance also publishes every edit and
- * applies edits it receives from other instances, so a client on instance A
- * sees edits from a client on instance B. The `PUBSUB_ORIGIN` tag breaks the
- * re-publish loop (an edit received via pub/sub is applied but not re-published).
+ * RoomManager relays durable edits between instances. This server also relays
+ * ephemeral awareness via Redis without adding it to the document history.
  */
 
 // Outer protocol framing, matching the y-websocket wire format.
@@ -36,8 +35,7 @@ const messageQueryAwareness = 3;
 const PUBSUB_ORIGIN = Symbol("pubsub");
 
 interface ClientSocket extends WebSocket {
-  roomId?: string;
-  name?: string;
+  role: Role;
   /** Awareness client IDs owned by this socket (for disconnect cleanup). */
   clientIds: Set<number>;
 }
@@ -46,10 +44,11 @@ interface RoomSession {
   doc: Doc;
   awareness: Awareness;
   clients: Set<ClientSocket>;
+  ready?: Promise<void>;
 }
 
 export class SyncServer {
-  private wss = new WebSocketServer({ noServer: true });
+  private wss = new WebSocketServer({ noServer: true, maxPayload: 8 * 1024 * 1024 });
   private sessions = new Map<string, RoomSession>();
 
   constructor(
@@ -58,10 +57,8 @@ export class SyncServer {
     private readonly pubsub?: PubSub,
   ) {
     server.on("upgrade", (req, socket, head) => {
-      void this.handleUpgrade(req, socket, head);
-    });
-    this.wss.on("connection", (ws) => {
-      void this.handleConnection(ws as ClientSocket);
+      socket.on("error", () => socket.destroy());
+      void this.handleUpgrade(req, socket, head).catch(() => this.reject(socket, 503));
     });
   }
 
@@ -74,38 +71,38 @@ export class SyncServer {
     const url = new URL(req.url ?? "/", "http://localhost");
     const roomId = url.searchParams.get("room");
     const token = url.searchParams.get("token");
-    const name = url.searchParams.get("name") ?? "Guest";
-
-    if (!roomId || !token || !(await this.rooms.authenticate(roomId, token))) {
+    const role = url.pathname === `/ws/${roomId}` && roomId && token && await this.rooms.authenticate(roomId, token);
+    if (!roomId || !role) {
       this.reject(socket, 401);
       return;
     }
 
+    const room = await this.rooms.getRoom(roomId);
+    if (!room) return this.reject(socket, 401);
+    const session = await this.ensureSession(room.id, room.doc);
+    if (socket.destroyed) return;
     this.wss.handleUpgrade(req, socket, head, (ws) => {
       const client = ws as ClientSocket;
-      client.roomId = roomId;
-      client.name = name;
+      client.role = role;
       client.clientIds = new Set();
-      this.wss.emit("connection", client, req);
+      this.handleConnection(client, session);
     });
   }
 
-  private async handleConnection(ws: ClientSocket) {
-    const room = await this.rooms.getRoom(ws.roomId!);
-    if (!room) {
-      ws.close();
-      return;
-    }
-
-    const session = await this.ensureSession(room.id, room.doc);
+  private handleConnection(ws: ClientSocket, session: RoomSession) {
     session.clients.add(ws);
 
     // Ask the client for anything it has that we don't (server → client step1),
     // then send the current presence of everyone already connected.
-    ws.send(encodeSyncStep1(room.doc));
+    if (ws.role !== "viewer") ws.send(encodeSyncStep1(session.doc));
     ws.send(encodeAwareness(session.awareness));
 
-    ws.on("message", (data) => this.onMessage(ws, session, toBytes(data)));
+    ws.on("message", (data, binary) => {
+      try {
+        if (!binary) return ws.close(1003);
+        this.onMessage(ws, session, toBytes(data));
+      } catch { ws.close(1007); }
+    });
     ws.on("close", () => {
       session.clients.delete(ws);
       awarenessProtocol.removeAwarenessStates(
@@ -120,23 +117,27 @@ export class SyncServer {
   /** Register a room's broadcast handlers once, the first time it's joined. */
   private async ensureSession(roomId: string, doc: Doc): Promise<RoomSession> {
     const existing = this.sessions.get(roomId);
-    if (existing) return existing;
+    if (existing) {
+      await existing.ready;
+      return existing;
+    }
 
     const awareness = new Awareness(doc);
+    awareness.setLocalState(null);
     const session: RoomSession = { doc, awareness, clients: new Set() };
     this.sessions.set(roomId, session);
 
-    // Broadcast document changes to everyone except the client that sent them,
-    // and fan them out to other server instances via pub/sub.
-    doc.on("update", (update: Uint8Array, origin: unknown) => {
+    const broadcast = (update: Uint8Array, origin: unknown) => {
       const msg = encodeSyncUpdate(update);
       for (const client of session.clients) {
-        if (client !== origin) client.send(msg);
+        if (client !== origin && client.readyState === WebSocket.OPEN) client.send(msg);
       }
-      if (this.pubsub && origin !== PUBSUB_ORIGIN) {
-        void this.pubsub.publish(roomChannel(roomId), update);
-      }
-    });
+    };
+    doc.on("update", broadcast);
+    const channel = `presence:${roomId}`;
+    const publishPresence = (bytes: Uint8Array) => {
+      void this.pubsub?.publish(channel, bytes).catch((error) => console.error("Presence relay failed:", error));
+    };
 
     // Broadcast presence changes, and remember which awareness ids belong to
     // which socket so their cursors disappear on disconnect.
@@ -156,17 +157,32 @@ export class SyncServer {
         if (changed.length === 0) return;
         const msg = encodeAwareness(awareness, changed);
         for (const client of session.clients) {
-          if (client !== origin) client.send(msg);
+          if (client !== origin && client.readyState === WebSocket.OPEN) client.send(msg);
+        }
+        if (origin !== PUBSUB_ORIGIN && origin !== "timeout") {
+          publishPresence(awarenessProtocol.encodeAwarenessUpdate(awareness, changed));
         }
       },
     );
 
-    // Apply edits published by other server instances. `PUBSUB_ORIGIN` ensures
-    // they broadcast to our local clients but are not re-published.
     if (this.pubsub) {
-      await this.pubsub.subscribe(roomChannel(roomId), (update) => {
-        applyUpdate(doc, update, PUBSUB_ORIGIN);
-      });
+      const announce = async () => { publishPresence(new Uint8Array()); };
+      session.ready = this.pubsub.subscribe(channel, (update) => {
+        if (update.length === 0) {
+          const local = [...session.clients].flatMap((client) => [...client.clientIds]).filter((id) => awareness.states.has(id));
+          if (local.length) publishPresence(awarenessProtocol.encodeAwarenessUpdate(awareness, local));
+        } else {
+          try { awarenessProtocol.applyAwarenessUpdate(awareness, update, PUBSUB_ORIGIN); }
+          catch { /* Ignore an invalid ephemeral message. */ }
+        }
+      }, announce).then(announce);
+      try { await session.ready; }
+      catch (err) {
+        this.sessions.delete(roomId);
+        doc.off("update", broadcast);
+        awareness.destroy();
+        throw err;
+      }
     }
 
     return session;
@@ -179,6 +195,13 @@ export class SyncServer {
 
     switch (type) {
       case messageSync: {
+        if (ws.role === "viewer") {
+          if (decoding.readVarUint(decoder) !== syncProtocol.messageYjsSyncStep1) return;
+          encoding.writeVarUint(encoder, messageSync);
+          syncProtocol.readSyncStep1(decoder, encoder, session.doc);
+          ws.send(encoding.toUint8Array(encoder));
+          break;
+        }
         encoding.writeVarUint(encoder, messageSync);
         // Dispatches step1/step2/update internally and replies as needed.
         syncProtocol.readSyncMessage(decoder, encoder, session.doc, ws);
@@ -202,16 +225,14 @@ export class SyncServer {
     }
   }
 
-  private reject(socket: Duplex, code: 401 | 403) {
-    const status = code === 401 ? "Unauthorized" : "Forbidden";
+  private reject(socket: Duplex, code: 401 | 503) {
+    if (socket.destroyed) return;
+    const status = code === 401 ? "Unauthorized" : "Service Unavailable";
     socket.write(`HTTP/1.1 ${code} ${status}\r\n\r\n`);
     socket.destroy();
   }
 }
 
-function roomChannel(roomId: string): string {
-  return `room:${roomId}`;
-}
 
 function encodeSyncStep1(doc: Doc): Uint8Array {
   const encoder = encoding.createEncoder();

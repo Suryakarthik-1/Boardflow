@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Boardflow — an AI collaborative creation platform: a shared tldraw canvas with
 CRDT sync (Yjs), offline-first editing, multiplayer presence, version history,
 and AI features that reason over the actual canvas objects rather than a
-screenshot. Requires Node ≥ 20.
+screenshot. Requires Node 22.12+ (22.x), 24.x, or 26+.
 
 ## Commands
 
@@ -43,7 +43,7 @@ Monorepo via npm workspaces with three packages:
 
 The sync server (`packages/server/src/ws/sync-server.ts`) speaks the
 [y-protocols](https://github.com/yjs/y-protocols) wire format over WebSockets at
-`/ws?room=…&token=…&name=…`. The share token is authenticated **before** the
+`/ws/<roomId>?room=…&token=…&name=…`. The share token is authenticated **before** the
 WebSocket upgrade completes. A symmetric sync handshake exchanges state vectors
 so both directions converge. Every document change is (a) broadcast to the
 room's other sockets and (b) appended to a durable update log; a fresh client or
@@ -92,5 +92,9 @@ typo in `.env` fails loudly. Every service has an in-memory fallback.
 - **AI** and **History** live in the canvas share toolbar. Their REST endpoints
   use the room's share token as a Bearer credential. A restore is a new,
   undoable document edit, not an application of old bytes to the live Yjs doc.
-- Keep deployments single-instance: Redis fan-out is scaffolded but not wired
-  into the server entry point. Embeddings and vector search remain unimplemented.
+- Redis relays persisted edits and transient awareness across instances. All
+  replicas must share MongoDB and Redis. `e2e/multi-instance.spec.ts` exercises
+  the separate WebSocket origins when both test origins are configured.
+- **Comments** live in top-level Yjs maps; version restore only replaces canvas
+  records. **Search** ranks the current page and uses an OpenAI-compatible
+  embedding endpoint when configured; otherwise it uses local keyword scoring.

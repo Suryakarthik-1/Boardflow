@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 import { IndexeddbPersistence } from "y-indexeddb";
 import { WebsocketProvider } from "y-websocket";
+import { bindPresence } from "./bindPresence";
 import {
   createTLStore,
   loadSnapshot,
@@ -67,13 +68,13 @@ export async function connectRoomSync(opts: RoomSyncOptions): Promise<RoomSync> 
     throw error;
   }
 
-  // Advertise this user via the awareness protocol (broadcast by the server);
-  // cursor/selection updates are layered on later.
-  provider.awareness.setLocalState({
+  const user = {
     id: presenceId(),
     name,
     color: presenceColor(name),
-  });
+  };
+  provider.awareness.setLocalState(user);
+  const unbindPresence = bindPresence(store, provider.awareness, user);
 
   return {
     store,
@@ -81,6 +82,7 @@ export async function connectRoomSync(opts: RoomSyncOptions): Promise<RoomSync> 
     provider,
     awareness: provider.awareness,
     cleanup: () => {
+      unbindPresence();
       unbind();
       provider.destroy();
       ydoc.destroy();

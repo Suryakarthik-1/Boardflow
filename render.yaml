@@ -1,8 +1,9 @@
 services:
   - type: web
     name: boardflow
-    env: docker
+    runtime: docker
     dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
     plan: free
     region: oregon
     envVars:

@@ -3,6 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 import { env } from "node:process";
 
 const production = env.BOARDFLOW_E2E_PRODUCTION === "1";
+const external = env.BOARDFLOW_TEST_ORIGIN;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -11,13 +12,13 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: "list",
   use: {
-    baseURL: production ? "http://127.0.0.1:8080" : "http://localhost:5173",
+    baseURL: external ?? (production ? "http://127.0.0.1:8080" : "http://localhost:5173"),
     trace: "on-first-retry",
   },
-  webServer: [
+  webServer: external ? undefined : [
     {
       command: production ? "npm start" : "npm run dev --workspace @boardflow/server",
-      env: { PORT: "8080", AI_PROVIDER: "mock", MONGODB_URI: "", REDIS_URL: "" },
+      env: { PORT: "8080", AI_PROVIDER: "mock", EMBEDDING_PROVIDER: "mock", MONGODB_URI: "", REDIS_URL: "" },
       url: "http://127.0.0.1:8080/health",
       timeout: 60_000,
     },

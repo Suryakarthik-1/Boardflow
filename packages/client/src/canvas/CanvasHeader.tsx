@@ -12,6 +12,8 @@ import { CenteredTopPanelContainer } from "tldraw";
 import type { WebsocketProvider } from "y-websocket";
 import { CanvasAI } from "./CanvasAI";
 import { CanvasHistory } from "./CanvasHistory";
+import { CanvasComments } from "./CanvasComments";
+import { CanvasSearch } from "./CanvasSearch";
 
 interface Collaborator {
   id: string;
@@ -183,6 +185,8 @@ export function CustomSharePanel() {
       <div className="tlui-share-zone board-actions" style={shareZoneStyle}>
         <CanvasAI roomId={roomId} token={token} />
         <CanvasHistory roomId={roomId} token={token} provider={provider} />
+        <CanvasComments doc={provider.doc} name={currentName} />
+        <CanvasSearch roomId={roomId} token={token} />
         {/* Active Collaborators Avatars */}
         {collaborators.length > 0 && (
           <div className="board-avatars" style={avatarGroupStyle}>
@@ -345,7 +349,6 @@ const statusDotStyle: CSSProperties = {
 const shareZoneStyle: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
-  gap: "8px",
   padding: "4px 8px 0 0",
   pointerEvents: "all",
 };

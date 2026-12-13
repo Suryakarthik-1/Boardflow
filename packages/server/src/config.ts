@@ -15,10 +15,8 @@ const envSchema = z.object({
   MONGODB_URI: z.string().optional(),
   MONGODB_DB: z.string().default("boardflow"),
 
-  // Pub/Sub (Upstash Redis) for multi-instance fan-out. Empty → in-process.
+  // Redis TCP/TLS endpoint for cross-instance fan-out. Empty → single server.
   REDIS_URL: z.string().optional(),
-  UPSTASH_REDIS_REST_URL: z.string().optional(),
-  UPSTASH_REDIS_REST_TOKEN: z.string().optional(),
 
   // LLM — provider is pluggable so the app runs with "mock" and no key.
   AI_PROVIDER: z.enum(["deepseek", "openai", "mock"]).default("mock"),

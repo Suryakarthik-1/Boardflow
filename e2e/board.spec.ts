@@ -45,9 +45,13 @@ test("canvas controls draw with no third-party assets", async ({ page, request, 
 });
 
 test("board actions remain reachable on a phone", async ({ page, request }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.goto(await createBoard(request));
-  for (const [action, close] of [["Canvas AI", "Close Canvas AI"], ["Version history", "Close Version history"], ["Share this board", "Close dialog"]]) {
+  for (const [action, close] of [
+    ["Canvas AI", "Close Canvas AI"], ["Version history", "Close Version history"],
+    ["Board comments", "Close Board comments"], ["Search board", "Close Search board"],
+    ["Share this board", "Close dialog"],
+  ]) {
     const button = page.getByRole("button", { name: action, exact: true });
     await expect(button).toBeInViewport({ ratio: 1 });
     await button.click();
@@ -64,6 +68,22 @@ test("AI generates a note that becomes part of the canvas summary", async ({ pag
   await page.getByLabel("AI feature").selectOption("summary");
   await page.getByRole("button", { name: "Run AI" }).click();
   await expect(page.getByRole("dialog").getByText(/Plan the launch/)).toBeVisible();
+});
+
+test("AI explains the canvas, builds a roadmap and extracts tasks", async ({ page, request }) => {
+  await page.goto(await createBoard(request));
+  await generateNote(page, "Check signup on a phone");
+  await page.getByRole("button", { name: "Canvas AI" }).click();
+  const cases = [
+    ["explain", /This board has 1 objects/],
+    ["roadmap", /Phase 1.*Check signup on a phone/],
+    ["tasks", /Check signup on a phone/],
+  ] as const;
+  for (const [feature, output] of cases) {
+    await page.getByLabel("AI feature").selectOption(feature);
+    await page.getByRole("button", { name: "Run AI" }).click();
+    await expect(page.getByRole("region", { name: "AI result" })).toContainText(output);
+  }
 });
 
 test("fresh guests share one document and offline edits rejoin it", async ({ browser, page, request }) => {
@@ -86,6 +106,9 @@ test("fresh guests share one document and offline edits rejoin it", async ({ bro
     await expect(bob.getByTitle("Alice", { exact: true })).toBeVisible();
     await generateNote(page, "Shared launch note");
     await expect(bob.locator(".tl-shape").getByText("Shared launch note")).toBeVisible();
+    await page.mouse.move(450, 280);
+    await expect(bob.locator(".tl-collaborator__cursor").getByText("Alice")).toBeVisible();
+    await expect(bob.locator(".tl-collaborator__shape-indicator")).toHaveCount(1);
 
     disconnected = true;
     expect(boardSocket).toBeDefined();
@@ -100,10 +123,51 @@ test("fresh guests share one document and offline edits rejoin it", async ({ bro
     await bob.mouse.up();
     await expect(bob.locator('.tl-shape[data-shape-type="geo"]')).toHaveCount(1);
     await expect(page.locator('.tl-shape[data-shape-type="geo"]')).toHaveCount(0);
+    await bob.reload();
+    await expect(bob.locator('.tl-shape[data-shape-type="geo"]')).toHaveCount(1);
+    await expect(bob.getByTitle("Reconnecting...", { exact: true })).toBeVisible();
     disconnected = false;
     await expect(page.locator('.tl-shape[data-shape-type="geo"]')).toHaveCount(1, { timeout: 15_000 });
     await bob.reload();
     await expect(bob.locator('.tl-shape[data-shape-type="geo"]')).toHaveCount(1);
+  } finally {
+    await peer.close();
+  }
+});
+
+test("board search ranks and locates matching canvas notes", async ({ page, request }) => {
+  await page.goto(await createBoard(request));
+  await generateNote(page, "Review the launch checklist");
+  await generateNote(page, "Order coffee for the workshop");
+  await page.getByRole("button", { name: "Search board" }).click();
+  await page.getByLabel("Search query").fill("launch checklist");
+  await page.getByRole("button", { name: "Find matches" }).click();
+  const matches = page.getByRole("list", { name: "Matching shapes" });
+  await expect(matches.getByRole("button").first()).toHaveText("Review the launch checklist");
+  await matches.getByRole("button").first().click();
+  await expect(page.getByRole("dialog", { name: "Search board" })).not.toBeVisible();
+  await expect(page.locator(".tl-shape").getByText("Review the launch checklist").first()).toBeVisible();
+});
+
+test("comments are pinned to the board and replies survive reload", async ({ page, request, browser }) => {
+  const url = await createBoard(request);
+  const peer = await browser.newPage();
+  try {
+    await page.goto(`${url}&name=Alice`);
+    await generateNote(page, "Check signup on mobile");
+    await page.getByRole("button", { name: "Board comments" }).click();
+    await page.getByLabel("New comment").fill("Can we ship this Friday?");
+    await page.getByRole("button", { name: "Post comment" }).click();
+    await peer.goto(`${url}&name=Bob`);
+    await peer.getByRole("button", { name: "Open comment: Can we ship this Friday?" }).click();
+    await peer.getByLabel("Reply").fill("Yes, after the phone test.");
+    await peer.getByRole("button", { name: "Post reply" }).click();
+    await expect(page.getByText("Yes, after the phone test.", { exact: true })).toBeVisible();
+    await peer.reload();
+    await peer.getByRole("button", { name: "Open comment: Can we ship this Friday?" }).click();
+    await expect(peer.getByText("Yes, after the phone test.", { exact: true })).toBeVisible();
+    await peer.getByRole("button", { name: "Resolve thread" }).click();
+    await expect(page.getByRole("button", { name: "Open comment: Can we ship this Friday?" })).toHaveCount(0);
   } finally {
     await peer.close();
   }

@@ -2,6 +2,9 @@ import { applyUpdate, encodeStateAsUpdate, Doc, Map as YMap } from "yjs";
 import { nanoid } from "nanoid";
 import type { Role, Snapshot } from "@boardflow/shared";
 import type { Persistence, StoredRoom } from "../store/persistence.js";
+import type { PubSub } from "../store/pubsub.js";
+
+const REPLAY = Symbol("stored or relayed update");
 
 /**
  * A live room = its metadata + an in-memory Yjs document.
@@ -25,8 +28,9 @@ export interface Room {
 export class RoomManager {
   private rooms = new Map<string, Room>();
   private loading = new Map<string, Promise<Room | null>>();
+  private pendingWrites = new Map<string, Promise<void>>();
 
-  constructor(private readonly persistence: Persistence) {}
+  constructor(private readonly persistence: Persistence, private readonly pubsub?: PubSub) {}
 
   async createRoom(name: string, createdBy: string): Promise<StoredRoom> {
     const stored: StoredRoom = {
@@ -57,16 +61,24 @@ export class RoomManager {
     const stored = await this.persistence.getRoom(id);
     if (!stored) return null;
 
-    // Rebuild the document by replaying the persisted update log.
     const doc = new Doc();
-    for (const update of await this.persistence.loadUpdates(id)) {
-      applyUpdate(doc, update);
-    }
-    const document = doc.getMap("document");
-    if (!document.has("store")) {
-      // All peers must edit the same nested Y.Map, not independent maps under one key.
-      document.set("store", new YMap());
-      await this.persistence.appendUpdate(id, encodeStateAsUpdate(doc));
+    const channel = `document:${id}`;
+    try {
+      // Subscribe before reading Mongo so an edit cannot fall in the gap between them.
+      await this.pubsub?.subscribe(channel, (update) => applyUpdate(doc, update, REPLAY), () => this.replay(id, doc));
+      await this.replay(id, doc);
+      if (!doc.getMap("document").has("store")) {
+        const seed = new Doc();
+        seed.getMap("document").set("store", new YMap());
+        try {
+          const bytes = await this.persistence.ensureSeed(id, encodeStateAsUpdate(seed));
+          applyUpdate(doc, bytes, REPLAY);
+        } finally { seed.destroy(); }
+      }
+    } catch (error) {
+      await this.pubsub?.unsubscribe(channel).catch(() => {});
+      doc.destroy();
+      throw error;
     }
 
     const room = this.wire(
@@ -81,8 +93,16 @@ export class RoomManager {
   }
 
   async authenticate(roomId: string, token: string): Promise<Role | null> {
-    const room = await this.getRoom(roomId);
+    const room = this.rooms.get(roomId) ?? await this.persistence.getRoom(roomId);
     return room && room.shareToken === token ? room.role : null;
+  }
+
+  private async replay(id: string, doc: Doc) {
+    for (const update of await this.persistence.loadUpdates(id)) applyUpdate(doc, update, REPLAY);
+  }
+
+  async flush() {
+    await Promise.allSettled(this.pendingWrites.values());
   }
 
   // -------------------------------------------------------------------------
@@ -93,15 +113,16 @@ export class RoomManager {
   async createSnapshot(roomId: string, label?: string): Promise<Snapshot | null> {
     const room = await this.getRoom(roomId);
     if (!room) return null;
+    await this.pendingWrites.get(roomId);
+    if (this.pubsub) await this.replay(roomId, room.doc);
+    const records = room.doc.getMap("document").get("store") as YMap<{ typeName?: string }> | undefined;
 
     const snapshot: Snapshot = {
       id: nanoid(12),
       roomId,
       createdAt: new Date().toISOString(),
       label,
-      // Top-level shared types is a rough proxy until the tldraw binding pins
-      // down the exact shape map; `objectCount` is cosmetic either way.
-      objectCount: room.doc.share.size,
+      objectCount: records ? [...records.values()].filter((record) => record?.typeName === "shape").length : 0,
     };
     // `encodeStateAsUpdate` serializes the whole document into a single update
     // that reconstructs it when applied to a fresh doc — exactly what restore
@@ -126,8 +147,14 @@ export class RoomManager {
     role: Role,
     doc: Doc,
   ): Room {
-    doc.on("update", (update: Uint8Array) => {
-      void this.persistence.appendUpdate(id, update);
+    doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin === REPLAY) return;
+      const previous = this.pendingWrites.get(id);
+      const write = (previous?.catch(() => {}) ?? Promise.resolve()).then(() => this.persistence.appendUpdate(id, update));
+      this.pendingWrites.set(id, write);
+      void write.then(() => this.pubsub?.publish(`document:${id}`, update))
+        .catch((error) => console.error("Board update write or relay failed:", error))
+        .finally(() => { if (this.pendingWrites.get(id) === write) this.pendingWrites.delete(id); });
     });
     return { id, name, shareToken, role, doc };
   }

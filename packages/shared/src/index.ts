@@ -52,6 +52,25 @@ export const PresenceSchema = z.object({
 });
 export type Presence = z.infer<typeof PresenceSchema>;
 
+export const CommentMessageSchema = z.object({
+  id: z.string().uuid(),
+  threadId: z.string().uuid(),
+  author: z.string().min(1).max(80),
+  body: z.string().trim().min(1).max(2000),
+  createdAt: z.string().datetime(),
+});
+export type CommentMessage = z.infer<typeof CommentMessageSchema>;
+
+export const CommentThreadSchema = z.object({
+  id: z.string().uuid(),
+  pageId: z.string().startsWith("page:"),
+  shapeId: z.string().startsWith("shape:").optional(),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  resolved: z.boolean(),
+});
+export type CommentThread = z.infer<typeof CommentThreadSchema>;
+
 // ---------------------------------------------------------------------------
 // The canvas, as the AI sees it
 // ---------------------------------------------------------------------------
@@ -77,6 +96,16 @@ export const CanvasSchema = z.object({
   objects: z.array(CanvasObjectSchema),
 });
 export type Canvas = z.infer<typeof CanvasSchema>;
+
+export const BoardSearchRequestSchema = z.object({
+  query: z.string().trim().min(1).max(300),
+  objects: z.array(z.object({ id: z.string().startsWith("shape:").max(200), text: z.string().trim().min(1).max(800) })).max(120),
+});
+export const BoardSearchResultSchema = z.object({
+  mode: z.enum(["local-keyword", "semantic"]),
+  matches: z.array(z.object({ id: z.string(), text: z.string(), score: z.number().finite() })),
+});
+export type BoardSearchResult = z.infer<typeof BoardSearchResultSchema>;
 
 // ---------------------------------------------------------------------------
 // AI features

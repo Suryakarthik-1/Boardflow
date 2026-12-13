@@ -23,6 +23,7 @@ export interface Persistence {
   createRoom(room: StoredRoom): Promise<void>;
   getRoom(id: string): Promise<StoredRoom | null>;
   listRooms(): Promise<StoredRoom[]>;
+  ensureSeed(roomId: string, update: Uint8Array): Promise<Uint8Array>;
 
   appendUpdate(roomId: string, update: Uint8Array): Promise<void>;
   loadUpdates(roomId: string): Promise<Uint8Array[]>;
@@ -36,6 +37,7 @@ export interface Persistence {
 export class InMemoryPersistence implements Persistence {
   private rooms = new Map<string, StoredRoom>();
   private updates = new Map<string, Uint8Array[]>();
+  private seeds = new Map<string, Uint8Array>();
   private snapshots = new Map<string, { meta: Snapshot; doc: Uint8Array }>();
 
   async connect() {}
@@ -54,6 +56,11 @@ export class InMemoryPersistence implements Persistence {
     return [...this.rooms.values()];
   }
 
+  async ensureSeed(roomId: string, update: Uint8Array) {
+    if (!this.seeds.has(roomId)) this.seeds.set(roomId, update);
+    return this.seeds.get(roomId)!;
+  }
+
   async appendUpdate(roomId: string, update: Uint8Array) {
     const list = this.updates.get(roomId);
     if (!list) throw new Error(`unknown room: ${roomId}`);
@@ -61,7 +68,8 @@ export class InMemoryPersistence implements Persistence {
   }
 
   async loadUpdates(roomId: string) {
-    return this.updates.get(roomId) ?? [];
+    const seed = this.seeds.get(roomId);
+    return [...(seed ? [seed] : []), ...(this.updates.get(roomId) ?? [])];
   }
 
   async saveSnapshot(snapshot: Snapshot, doc: Uint8Array) {
@@ -87,8 +95,8 @@ export class InMemoryPersistence implements Persistence {
 export class MongoPersistence implements Persistence {
   private client?: MongoClient;
   private db?: Db;
-  private roomsCol?: Collection<StoredRoom>;
-  private updatesCol?: Collection<{ roomId: string; seq: number; update: Binary }>;
+  private roomsCol?: Collection<StoredRoom & { seed?: Binary }>;
+  private updatesCol?: Collection<{ roomId: string; update: Binary }>;
   private snapshotsCol?: Collection<{ meta: Snapshot; doc: Binary }>;
 
   constructor(private readonly uri: string, private readonly dbName: string) {}
@@ -101,9 +109,8 @@ export class MongoPersistence implements Persistence {
     this.updatesCol = this.db.collection("updates");
     this.snapshotsCol = this.db.collection("snapshots");
 
-    // `roomId` + `seq` lets us load updates in insertion order and resume
-    // a room's log incrementally.
-    await this.updatesCol.createIndex({ roomId: 1, seq: 1 });
+    await this.roomsCol.createIndex({ id: 1 }, { unique: true });
+    await this.updatesCol.createIndex({ roomId: 1, _id: 1 });
     await this.snapshotsCol.createIndex({ "meta.roomId": 1 });
   }
 
@@ -123,18 +130,23 @@ export class MongoPersistence implements Persistence {
     return this.roomsCol!.find({}).toArray();
   }
 
+  async ensureSeed(roomId: string, update: Uint8Array) {
+    await this.roomsCol!.updateOne({ id: roomId, seed: { $exists: false } }, { $set: { seed: toBinary(update) } });
+    const stored = await this.roomsCol!.findOne({ id: roomId });
+    if (!stored?.seed) throw new Error("Room seed was not stored.");
+    return fromBinary(stored.seed);
+  }
+
   async appendUpdate(roomId: string, update: Uint8Array) {
-    const last = await this.updatesCol!.findOne(
-      { roomId },
-      { sort: { seq: -1 } },
-    );
-    const seq = (last?.seq ?? -1) + 1;
-    await this.updatesCol!.insertOne({ roomId, seq, update: toBinary(update) });
+    await this.updatesCol!.insertOne({ roomId, update: toBinary(update) });
   }
 
   async loadUpdates(roomId: string) {
-    const rows = await this.updatesCol!.find({ roomId }).sort({ seq: 1 }).toArray();
-    return rows.map((r) => fromBinary(r.update));
+    const [room, rows] = await Promise.all([
+      this.roomsCol!.findOne({ id: roomId }),
+      this.updatesCol!.find({ roomId }).sort({ _id: 1 }).toArray(),
+    ]);
+    return [...(room?.seed ? [fromBinary(room.seed)] : []), ...rows.map((r) => fromBinary(r.update))];
   }
 
   async saveSnapshot(snapshot: Snapshot, doc: Uint8Array) {
@@ -160,7 +172,7 @@ function toBinary(bytes: Uint8Array): Binary {
 }
 
 function fromBinary(binary: Binary): Uint8Array {
-  return new Uint8Array(binary.buffer);
+  return binary.value();
 }
 
 export function createPersistence(config: Config): Persistence {

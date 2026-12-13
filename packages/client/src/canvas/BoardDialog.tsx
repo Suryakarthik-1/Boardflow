@@ -1,13 +1,15 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import "./board-tools.css";
 
-export function BoardDialog({ title, label = title, children, onOpen }: {
+export function BoardDialog({ title, label = title, children, onOpen, dialogRef }: {
   title: string;
   label?: string;
   children: ReactNode;
   onOpen?: () => void;
+  dialogRef?: RefObject<HTMLDialogElement | null>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const internalRef = useRef<HTMLDialogElement>(null);
+  const dialog = dialogRef ?? internalRef;
   return <>
     <button type="button" className="board-tool" aria-label={title} onClick={() => {
       dialog.current?.showModal();

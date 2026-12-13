@@ -32,10 +32,18 @@
 .board-ai-output { white-space: pre-wrap; overflow-wrap: anywhere; }
 .board-version { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 0; }
 .board-avatars { display: inline-flex; }
+.board-actions { gap: 8px; }
+.board-comment-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 20; }
+.board-comment-pins button { position: absolute; pointer-events: auto; min-width: 36px; min-height: 36px; background: #ffe06d; color: #20211d; border: 1px solid #8a6814; border-radius: 50% 50% 50% 5px; cursor: pointer; transform: translateY(-100%); }
+.board-comments-list { padding-inline-start: 20px; overflow-wrap: anywhere; }
+.board-comments-list button { white-space: normal; text-align: left; }
+.board-comments-list p { margin: 0 0 8px; white-space: pre-wrap; }
 
 @media (max-width: 620px) {
-  .board-actions { position: fixed; top: 46px; right: 0; }
+  .board-actions { position: fixed; top: 46px; right: 0; gap: 4px; }
   .board-actions button { min-height: 44px; min-width: 44px; }
+  .board-actions > .board-tool { font-size: 12px; padding-inline: 6px; }
+  .board-actions > button > svg { display: none; }
   .board-avatars { display: none; }
   .board-title { max-width: calc(100vw - 126px); }
   .board-room-name { min-width: 0; }

@@ -3,7 +3,7 @@
 ![Boardflow demo: two guests share a canvas, preview an AI-generated sticky note, and see it sync after insertion.](docs/boardflow-demo.gif)
 
 <p align="center">
-  <img alt="Node ≥20" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen">
+  <img alt="Node 22.12+" src="https://img.shields.io/badge/node-22.12%2B-brightgreen">
   <img alt="TypeScript" src="https://img.shields.io/badge/typescript-5.7-blue">
   <img alt="CRDT" src="https://img.shields.io/badge/sync-Yjs%20CRDT-blueviolet">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
@@ -11,7 +11,7 @@
 
 An AI-powered collaborative whiteboard platform built for real-time multiplayer creation, offline-resilient sync, and intelligent canvas reasoning.
 
-Unlike tools that treat AI as a screenshot analyzer, **Boardflow** reasons over the structured objects on your canvas. Edits to different records merge through Yjs and survive connection drops via IndexedDB. Run the current MVP on a single server instance.
+Boardflow works with structured shapes, notes, and arrows rather than screenshots. Yjs merges edits to different records, IndexedDB keeps local changes during connection drops, and MongoDB plus Redis lets guests collaborate across server instances.
 
 ---
 
@@ -71,7 +71,9 @@ Click **Share** and open the copied link in a private window. Add a sticky note 
 - **Infinite canvas** powered by **tldraw 3**: sticky notes, rich text, geometric shapes, directional arrows with anchor bindings, and frames.
 - **CRDT sync** via **Yjs**: edits to different records merge independently; concurrent changes to the same record resolve to one value.
 - **Offline-first architecture**: offline edits persist locally in IndexedDB (`y-indexeddb`) and automatically converge with peers upon reconnection.
-- **Multiplayer presence**: active guest badges using the Yjs awareness protocol.
+- **Multiplayer presence**: guest badges, live cursors, and selections on the current page, including across Redis-connected replicas.
+- **Comment threads**: pin a comment to a selected shape or the center of the view. Guests can reply, resolve, and reopen threads. History restores canvas records without rewinding the discussion.
+- **Board search**: find text on the current page and jump to a result. The default is local keyword scoring; configure an embedding provider to search by meaning.
 - **Instant guest access**: no sign-ups; anyone with a board link can edit and run its AI tools. Treat the link like a password.
 - **Point-in-time snapshots**: open **History** to save a named version or restore a previous one. Restore is an undoable shared edit, not a rewind of the Yjs log; later offline edits can still merge in.
 
@@ -165,7 +167,7 @@ The tldraw store is mapped to a Yjs document structured as:
 
 ### Prerequisites
 
-- **Node.js**: ≥ 20.0.0
+- **Node.js**: 22.12+ (22.x), 24.x, or 26+
 - **npm**: ≥ 10.0.0
 
 ```bash
@@ -287,9 +289,15 @@ AI and snapshot requests require `Authorization: Bearer <shareToken>` for the ro
 | `GET` | `/api/rooms/:roomId/snapshots` | — | `{ snapshots: SnapshotMeta[] }` | Lists all captured snapshots for the room. |
 | `GET` | `/api/rooms/:roomId/snapshots/:snapshotId` | — | `application/octet-stream` | Downloads the binary Yjs snapshot for rollback. |
 
+### Board search
+
+**Search** ranks the current page’s text shapes and lets you jump to a match. It accepts up to 120 text shapes per page. Results reflect the live page at search time; there is no background or cross-board index.
+
+With `EMBEDDING_PROVIDER=openai-compatible`, the server sends the query and text to the provider’s `/embeddings` endpoint and ranks matches by cosine similarity. Set `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL`, and `EMBEDDING_API_KEY` as needed; by default the endpoint is OpenAI and the key falls back to `OPENAI_API_KEY`. Each search is explicit. The provider receives text, not screenshots, comments, or room credentials.
+
 ### WebSocket Sync Protocol
 
-- **Endpoint**: `/ws?room=<roomId>&token=<shareToken>&name=<guestName>`
+- **Endpoint**: `/ws/<roomId>?room=<roomId>&token=<shareToken>&name=<guestName>`
 - **Authentication**: Token is verified **before** HTTP upgrade completes; invalid tokens receive `401 Unauthorized`.
 - **Wire Format**: Binary messages following `y-protocols/sync` (step 1, step 2, update) and `y-protocols/awareness`.
 
@@ -333,7 +341,7 @@ Boardflow is designed to run with **zero external dependencies** out of the box,
 | **Persistence** | `Persistence` | `InMemoryPersistence` | `MongoPersistence` (MongoDB Atlas) |
 | **Pub/Sub** | `PubSub` | `InMemoryPubSub` | `RedisPubSub` (Upstash / Redis) |
 
-The Redis adapter and fan-out code are scaffolding; the current application entry point does not enable them. Keep deployments to one replica. Without MongoDB, boards and saved versions are held in memory and are lost on server restart.
+Use the same `MONGODB_URI`, `MONGODB_DB`, and Redis TCP/TLS `REDIS_URL` on every replica. Redis relays both document updates and ephemeral presence. MongoDB stores the update log, the initial shared map, and saved versions. On Redis subscriber reconnect, replicas replay persisted changes to catch up. Without MongoDB, boards, comment threads, and saved versions live in memory and are lost on restart. Redis without MongoDB is rejected at startup.
 
 ---
 
@@ -353,7 +361,7 @@ The Redis adapter and fan-out code are scaffolding; the current application entr
 ## Tech stack
 
 - **Frontend**: React 19, Vite 6, tldraw 3, Yjs, y-indexeddb, y-websocket, TypeScript 5.7
-- **Backend**: Node.js 20+, Fastify 5, ws 8, y-protocols, lib0, tsup
+- **Backend**: Node.js, Fastify 5, ws 8, y-protocols, lib0, tsup
 - **Databases**: MongoDB Atlas (documents), Upstash Redis (pub/sub)
 - **AI Integrations**: DeepSeek API, OpenAI API
 - **Testing**: Vitest, Playwright
@@ -405,11 +413,24 @@ npm run build
 BOARDFLOW_E2E_PRODUCTION=1 npm run test:e2e -- --workers=1
 ```
 
+To exercise real cross-instance sync, start MongoDB and Redis (`docker compose up -d mongo redis`), build the app, then launch two servers in separate terminals:
+
+```bash
+PORT=18081 MONGODB_URI=mongodb://127.0.0.1:27017 MONGODB_DB=boardflow_test REDIS_URL=redis://127.0.0.1:6379 npm start
+PORT=18082 MONGODB_URI=mongodb://127.0.0.1:27017 MONGODB_DB=boardflow_test REDIS_URL=redis://127.0.0.1:6379 npm start
+```
+
+```bash
+BOARDFLOW_TEST_ORIGIN=http://127.0.0.1:18081 \
+BOARDFLOW_PEER_ORIGIN=http://127.0.0.1:18082 \
+npm run test:e2e -- --workers=1 e2e/multi-instance.spec.ts
+```
+
 ---
 
 ## Deployment
 
-Boardflow is fully containerized with a multi-stage Docker build that serves both the compiled React frontend and the Fastify WebSocket backend on a single port with zero CORS configuration.
+The multi-stage Docker build serves the React frontend and WebSocket backend on one port. The container and both platform configurations use `/health`. The built image can run locally without credentials; hosted deployments require a provider account and are separate from local verification.
 
 ### Deploy on Render (Recommended, Free Tier)
 
@@ -450,13 +471,13 @@ Visit `http://localhost:8080` to access the production app.
 - [x] tldraw 3 ↔ Yjs real-time multiplayer binding
 - [x] Offline-first synchronization with IndexedDB
 - [x] Named snapshot versioning & binary restoration
-- [ ] Wire and validate multi-instance Redis sync
+- [x] Multi-instance Redis sync with shared MongoDB
 - [x] 5 canvas-native AI features (roadmap, explain, generate, summary, tasks)
 - [x] Product landing page with a sample workshop board
-- [x] One-click cloud deployment (Docker, Render, Railway)
-- [ ] In-canvas commenting & thread UI
-- [ ] Shared cursors and selections
-- [ ] Vector search & semantic canvas embeddings
+- [x] Docker runtime and deployment configurations for Render and Railway
+- [x] In-canvas commenting and reply threads
+- [x] Shared cursors and selections
+- [x] Page vector search with configurable semantic embeddings
 
 ---
 
