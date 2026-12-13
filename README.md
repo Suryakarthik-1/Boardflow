@@ -17,6 +17,7 @@ Unlike tools that treat AI as a screenshot analyzer, **Boardflow** reasons over 
 
 ## Table of contents
 
+- [Screenshots and working examples](#screenshots-and-working-examples)
 - [Features](#features)
 - [Multiplayer & Sync Architecture](#multiplayer--sync-architecture)
 - [Try multiplayer in 30 seconds](#try-multiplayer-in-30-seconds)
@@ -39,6 +40,29 @@ Unlike tools that treat AI as a screenshot analyzer, **Boardflow** reasons over 
 - [License & Author](#license--author)
 
 ---
+
+## Screenshots and working examples
+
+These were captured from a local Boardflow instance using a sample website launch board. Follow the [quick start](#quick-start) to try them. The AI example uses the default local mock provider, so no API key is needed.
+
+### Start a board
+
+Open `http://localhost:5173` and click **Start a board**. The workshop on the home page is a preview; the button opens a blank, editable board.
+
+![The Boardflow home page with a website launch workshop preview and a Start a board button.](docs/screenshots/landing.webp)
+
+### Edit together
+
+Click **Share** and open the copied link in a private window. Add a sticky note that says `Test signup on a phone` in one window. It appears on the other board without a refresh. The initials beside **Share** show who is connected.
+
+![A shared Boardflow canvas showing the synced sticky note and two connected guests.](docs/screenshots/shared-board.webp)
+
+### Extract tasks and restore a version
+
+| Canvas AI | Version history |
+| --- | --- |
+| Open **AI**, choose **Extract tasks**, then click **Run AI**. The mock provider lists `Test signup on a phone` as a task. | In **History**, save a version named `Before launch review`. Draw a rectangle, then restore that version and confirm. The rectangle disappears in both windows; the original note stays. |
+| ![Canvas AI listing a task extracted from the sticky note.](docs/screenshots/canvas-ai.webp) | ![Version history asking for confirmation before restoring a named checkpoint.](docs/screenshots/version-history.webp) |
 
 ## Features
 
