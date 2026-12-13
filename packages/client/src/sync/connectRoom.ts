@@ -35,28 +35,37 @@ export interface RoomSync {
  * Wire a room's Yjs document to a tldraw store, in order:
  *
  * 1. Load any locally persisted edits from IndexedDB (offline-first).
- * 2. Reconcile the store with whatever the document already holds.
- * 3. Bind live sync in both directions.
- * 4. Connect to the sync server (token is authenticated server-side before the
- *    WebSocket upgrade completes).
+ * 2. Connect to the sync server, waiting for its canonical map on a first join.
+ * 3. Reconcile the store and bind live sync in both directions.
  */
 export async function connectRoomSync(opts: RoomSyncOptions): Promise<RoomSync> {
   const { roomId, token, name, serverUrl } = opts;
+  if (!roomId || !token) throw new Error("Open this board from a valid share link.");
 
   const ydoc = new Y.Doc();
 
-  const indexeddb = new IndexeddbPersistence(`boardflow:${roomId}`, ydoc);
+  // Pre-fix caches can contain a competing map. Keep them intact for recovery.
+  const indexeddb = new IndexeddbPersistence(`boardflow:v2:${roomId}:${token}`, ydoc);
   await indexeddb.whenSynced;
-
-  const store = createTLStore();
-  reconcile(store, ydoc);
-
-  const unbind = bindStoreToYjs(store, ydoc);
 
   const provider = new WebsocketProvider(serverUrl, roomId, ydoc, {
     params: { room: roomId, token, name },
     connect: true,
+    disableBc: true,
   });
+
+  let store: TLStore;
+  let unbind: () => void;
+  try {
+    if (!ydoc.getMap(DOCUMENT_KEY).has(STORE_KEY)) await waitForInitialSync(provider);
+    store = createTLStore();
+    reconcile(store, ydoc);
+    unbind = bindStoreToYjs(store, ydoc);
+  } catch (error) {
+    provider.destroy();
+    ydoc.destroy();
+    throw error;
+  }
 
   // Advertise this user via the awareness protocol (broadcast by the server);
   // cursor/selection updates are layered on later.
@@ -74,26 +83,33 @@ export async function connectRoomSync(opts: RoomSyncOptions): Promise<RoomSync> 
     cleanup: () => {
       unbind();
       provider.destroy();
-      indexeddb.destroy();
       ydoc.destroy();
     },
   };
 }
 
-/**
- * One-time setup before live binding: seed the schema if we are the first
- * client, and load any records the document already holds into the (empty)
- * store so a joining peer sees the existing board rather than creating a
- * duplicate default page.
- */
+function waitForInitialSync(provider: WebsocketProvider): Promise<void> {
+  if (provider.synced) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      provider.off("sync", onSync);
+      reject(new Error("Could not reach the board. Check your connection and share link."));
+    }, 8000);
+    function onSync(synced: boolean) {
+      if (!synced) return;
+      clearTimeout(timer);
+      provider.off("sync", onSync);
+      resolve();
+    }
+    provider.on("sync", onSync);
+  });
+}
+
 function reconcile(store: TLStore, ydoc: Y.Doc): void {
   const document = ydoc.getMap(DOCUMENT_KEY);
 
-  let storeMap = document.get(STORE_KEY) as Y.Map<TLRecord> | undefined;
-  if (!storeMap) {
-    storeMap = new Y.Map<TLRecord>();
-    document.set(STORE_KEY, storeMap);
-  }
+  const storeMap = document.get(STORE_KEY) as Y.Map<TLRecord> | undefined;
+  if (!storeMap) throw new Error("The server did not initialize this board.");
 
   let schemaStr = document.get(SCHEMA_KEY) as string | undefined;
   if (!schemaStr) {
@@ -105,7 +121,13 @@ function reconcile(store: TLStore, ydoc: Y.Doc): void {
   }
 
   const records = Object.fromEntries(storeMap.entries()) as TLStoreSnapshot["store"];
-  if (Object.keys(records).length === 0) return;
+  if (Object.keys(records).length === 0) {
+    store.loadStoreSnapshot({ store: records, schema: JSON.parse(schemaStr) });
+    ydoc.transact(() => {
+      for (const record of Object.values(store.serialize("document"))) storeMap.set(record.id, record);
+    });
+    return;
+  }
 
   loadSnapshot(store, {
     store: records,

@@ -25,11 +25,8 @@ export const SCHEMA_KEY = "schema";
 export function bindStoreToYjs(store: TLStore, ydoc: Y.Doc): () => void {
   const document = ydoc.getMap(DOCUMENT_KEY);
 
-  let storeMap = document.get(STORE_KEY) as Y.Map<TLRecord> | undefined;
-  if (!storeMap) {
-    storeMap = new Y.Map<TLRecord>();
-    document.set(STORE_KEY, storeMap);
-  }
+  const storeMap = document.get(STORE_KEY) as Y.Map<TLRecord> | undefined;
+  if (!storeMap) throw new Error("The server did not initialize this board.");
 
   // Local edits flow store → Yjs. Only `user`-sourced changes are forwarded:
   // `remote` changes already came from Yjs, so echoing them back would loop.

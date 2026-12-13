@@ -11,7 +11,7 @@
 
 An AI-powered collaborative whiteboard platform built for real-time multiplayer creation, offline-resilient sync, and intelligent canvas reasoning.
 
-Unlike tools that treat AI as a screenshot analyzer, **Boardflow** reasons directly over the *actual structured objects* (shapes, notes, frames, arrows, bindings) on your canvas. Edits converge deterministically via Yjs CRDTs, survive offline drops via IndexedDB, and scale horizontally across multiple instances through Redis pub/sub.
+Unlike tools that treat AI as a screenshot analyzer, **Boardflow** reasons over the structured objects on your canvas. Edits to different records merge through Yjs and survive connection drops via IndexedDB. Run the current MVP on a single server instance.
 
 ---
 
@@ -45,15 +45,15 @@ Unlike tools that treat AI as a screenshot analyzer, **Boardflow** reasons direc
 ### Multiplayer & Collaboration
 
 - **Infinite canvas** powered by **tldraw 3**: sticky notes, rich text, geometric shapes, directional arrows with anchor bindings, and frames.
-- **CRDT sync** via **Yjs**: every stroke, movement, and deletion merges deterministically without conflict or data loss. No last-write-wins collisions.
+- **CRDT sync** via **Yjs**: edits to different records merge independently; concurrent changes to the same record resolve to one value.
 - **Offline-first architecture**: offline edits persist locally in IndexedDB (`y-indexeddb`) and automatically converge with peers upon reconnection.
-- **Multiplayer presence**: real-time collaborator cursors, selections, and guest badges using the Yjs awareness protocol.
-- **Instant guest access**: no forced sign-ups; share tokens carry roles (`editor`, `viewer`, `admin`) directly inside the URL.
-- **Point-in-time snapshots**: named version history with full Yjs update snapshots for backup and instant rollback.
+- **Multiplayer presence**: active guest badges using the Yjs awareness protocol.
+- **Instant guest access**: no sign-ups; anyone with a board link can edit and run its AI tools. Treat the link like a password.
+- **Point-in-time snapshots**: open **History** to save a named version or restore a previous one. Restore is an undoable shared edit, not a rewind of the Yjs log; later offline edits can still merge in.
 
 ### Canvas-Native AI
 
-Boardflow never sends lossy screenshots to vision models. Instead, it projects the canvas into a structured geometry graph (`CanvasObject` schema) validated through Zod:
+Open **AI** in the board toolbar to summarize the current page, explain a diagram, build a roadmap, extract tasks, or generate shapes. Only an explicit **Run AI** action sends the page’s shape text, geometry and connections to the configured provider. Generated shapes are previewed before you insert them. With no credentials, the default mock provider runs locally and makes no external AI requests.
 
 | Feature | Description | Output |
 | --- | --- | --- |
@@ -111,9 +111,10 @@ The tldraw store is mapped to a Yjs document structured as:
 
 - `document (Y.Map)`:
   - `store (Y.Map<recordId, TLRecord>)`: contains all document-scoped records (shapes, pages, assets, bindings).
-  - `schema (string)`: serialized schema fingerprint to ensure migration safety across clients.
+  - `schema (string)`: serialized schema used to migrate records on load.
 - `session` (camera position, viewport, tool selection) and `presence` (ephemeral cursors) are kept out of durable sync to preserve per-user autonomy.
 - **Echo-loop prevention**: local changes filter on `{ source: "user", scope: "document" }`, while remote incoming updates apply via `store.mergeRemoteChanges()`.
+- **First join**: the server persists the shared record map before a fresh client can edit. When upgrading, reload any old editor tabs. Older browser caches are left intact but are not replayed automatically; only edits already synced to the server carry over.
 
 ---
 
@@ -204,7 +205,7 @@ Boardflow/
 │       │   │   ├── bindStoreToYjs.ts # tldraw store ↔ Yjs CRDT synchronizer
 │       │   │   ├── connectRoom.ts    # IndexedDB → schema reconcile → WS connect
 │       │   │   └── useRoomSync.ts    # Lifecycle React hook
-│       │   ├── landing/              # Marketing UI with Cadvel design system
+│       │   ├── landing/              # Home page and start-a-board flow
 │       │   ├── api.ts                # REST client wrappers
 │       │   ├── Editor.tsx            # Full-screen collaborative canvas mount
 │       │   └── main.tsx              # Router & application entry
@@ -247,6 +248,8 @@ export const CanvasObjectSchema = z.object({
 | `GET` | `/api/rooms/:id` | — | `{ id: string, name: string }` | Fetches room metadata. Returns 404 if not found. |
 
 ### AI Endpoints
+
+AI and snapshot requests require `Authorization: Bearer <shareToken>` for the room in the path.
 
 | Method | Endpoint | Request Body | Response | Description |
 | --- | --- | --- | --- | --- |
@@ -306,7 +309,7 @@ Boardflow is designed to run with **zero external dependencies** out of the box,
 | **Persistence** | `Persistence` | `InMemoryPersistence` | `MongoPersistence` (MongoDB Atlas) |
 | **Pub/Sub** | `PubSub` | `InMemoryPubSub` | `RedisPubSub` (Upstash / Redis) |
 
-In multi-instance setups, Redis pub/sub broadcasts each client update across nodes while breaking re-publish loops using instance-tagged symbols (`PUBSUB_ORIGIN`).
+The Redis adapter and fan-out code are scaffolding; the current application entry point does not enable them. Keep deployments to one replica. Without MongoDB, boards and saved versions are held in memory and are lost on server restart.
 
 ---
 
@@ -370,7 +373,12 @@ npm test
 npx vitest run packages/server/src/ws/rooms.test.ts
 
 # Run end-to-end tests
+npx playwright install chromium firefox
 npm run test:e2e
+
+# Run against Fastify serving the production bundle instead of Vite
+npm run build
+BOARDFLOW_E2E_PRODUCTION=1 npm run test:e2e -- --workers=1
 ```
 
 ---
@@ -418,11 +426,12 @@ Visit `http://localhost:8080` to access the production app.
 - [x] tldraw 3 ↔ Yjs real-time multiplayer binding
 - [x] Offline-first synchronization with IndexedDB
 - [x] Named snapshot versioning & binary restoration
-- [x] Multi-instance scaling via Redis pub/sub
+- [ ] Wire and validate multi-instance Redis sync
 - [x] 5 canvas-native AI features (roadmap, explain, generate, summary, tasks)
-- [x] Cadvel-inspired landing page
+- [x] Product landing page with a sample workshop board
 - [x] One-click cloud deployment (Docker, Render, Railway)
 - [ ] In-canvas commenting & thread UI
+- [ ] Shared cursors and selections
 - [ ] Vector search & semantic canvas embeddings
 
 ---

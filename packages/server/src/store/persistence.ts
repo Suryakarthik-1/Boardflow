@@ -29,7 +29,7 @@ export interface Persistence {
 
   saveSnapshot(snapshot: Snapshot, doc: Uint8Array): Promise<void>;
   listSnapshots(roomId: string): Promise<Snapshot[]>;
-  loadSnapshot(snapshotId: string): Promise<Uint8Array | null>;
+  loadSnapshot(roomId: string, snapshotId: string): Promise<Uint8Array | null>;
 }
 
 /** In-memory implementation — the local-dev / test default (zero credentials). */
@@ -74,8 +74,9 @@ export class InMemoryPersistence implements Persistence {
       .filter((s) => s.roomId === roomId);
   }
 
-  async loadSnapshot(snapshotId: string) {
-    return this.snapshots.get(snapshotId)?.doc ?? null;
+  async loadSnapshot(roomId: string, snapshotId: string) {
+    const snapshot = this.snapshots.get(snapshotId);
+    return snapshot?.meta.roomId === roomId ? snapshot.doc : null;
   }
 }
 
@@ -148,8 +149,8 @@ export class MongoPersistence implements Persistence {
     return rows.map((r) => r.meta);
   }
 
-  async loadSnapshot(snapshotId: string) {
-    const row = await this.snapshotsCol!.findOne({ "meta.id": snapshotId });
+  async loadSnapshot(roomId: string, snapshotId: string) {
+    const row = await this.snapshotsCol!.findOne({ "meta.roomId": roomId, "meta.id": snapshotId });
     return row ? fromBinary(row.doc) : null;
   }
 }

@@ -1,4 +1,4 @@
-import { applyUpdate, encodeStateAsUpdate, Doc } from "yjs";
+import { applyUpdate, encodeStateAsUpdate, Doc, Map as YMap } from "yjs";
 import { nanoid } from "nanoid";
 import type { Role, Snapshot } from "@boardflow/shared";
 import type { Persistence, StoredRoom } from "../store/persistence.js";
@@ -24,6 +24,7 @@ export interface Room {
  */
 export class RoomManager {
   private rooms = new Map<string, Room>();
+  private loading = new Map<string, Promise<Room | null>>();
 
   constructor(private readonly persistence: Persistence) {}
 
@@ -37,17 +38,22 @@ export class RoomManager {
       role: "editor",
     };
     await this.persistence.createRoom(stored);
-    this.rooms.set(
-      stored.id,
-      this.wire(stored.id, stored.name, stored.shareToken, stored.role, new Doc()),
-    );
+    await this.getRoom(stored.id);
     return stored;
   }
 
   async getRoom(id: string): Promise<Room | null> {
     const cached = this.rooms.get(id);
     if (cached) return cached;
+    const pending = this.loading.get(id);
+    if (pending) return pending;
+    const load = this.loadRoom(id);
+    this.loading.set(id, load);
+    try { return await load; }
+    finally { this.loading.delete(id); }
+  }
 
+  private async loadRoom(id: string): Promise<Room | null> {
     const stored = await this.persistence.getRoom(id);
     if (!stored) return null;
 
@@ -55,6 +61,12 @@ export class RoomManager {
     const doc = new Doc();
     for (const update of await this.persistence.loadUpdates(id)) {
       applyUpdate(doc, update);
+    }
+    const document = doc.getMap("document");
+    if (!document.has("store")) {
+      // All peers must edit the same nested Y.Map, not independent maps under one key.
+      document.set("store", new YMap());
+      await this.persistence.appendUpdate(id, encodeStateAsUpdate(doc));
     }
 
     const room = this.wire(
@@ -102,8 +114,8 @@ export class RoomManager {
     return this.persistence.listSnapshots(roomId);
   }
 
-  async loadSnapshot(snapshotId: string): Promise<Uint8Array | null> {
-    return this.persistence.loadSnapshot(snapshotId);
+  async loadSnapshot(roomId: string, snapshotId: string): Promise<Uint8Array | null> {
+    return this.persistence.loadSnapshot(roomId, snapshotId);
   }
 
   /** Attach the persistence hook; the update fires for every change we apply. */

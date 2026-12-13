@@ -10,11 +10,10 @@ body,
 }
 
 body {
-  font-family: "Manrope", "Inter", system-ui, -apple-system, sans-serif;
+  font-family: system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  overflow-x: clip;
-  background: var(--c-green-deep);
+  background: #f8f7f1;
 }
 
 /* Respect users who prefer reduced motion. */

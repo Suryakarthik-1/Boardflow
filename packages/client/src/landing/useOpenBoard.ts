@@ -8,21 +8,23 @@ import { canvasUrl, createRoom } from "../api";
  */
 export function useOpenBoard() {
   const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
 
   const open = async () => {
     if (pending) return;
     setPending(true);
+    setError("");
     try {
       const name = guestName();
       const { room, shareToken } = await createRoom("Untitled board", name);
       window.location.assign(canvasUrl(room.id, shareToken, name));
-    } catch (err) {
-      console.error("Failed to open board", err);
+    } catch {
+      setError("Couldn't create a board. Try again in a moment.");
       setPending(false);
     }
   };
 
-  return { open, pending };
+  return { open, pending, error };
 }
 
 function guestName(): string {

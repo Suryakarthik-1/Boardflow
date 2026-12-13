@@ -39,7 +39,7 @@ describe("RoomManager", () => {
     expect(snapshot).toMatchObject({ roomId: room.id, label: "v1" });
     expect(await rooms.listSnapshots(room.id)).toHaveLength(1);
 
-    const bytes = await rooms.loadSnapshot(snapshot!.id);
+    const bytes = await rooms.loadSnapshot(room.id, snapshot!.id);
     expect(bytes).toBeInstanceOf(Uint8Array);
   });
 });

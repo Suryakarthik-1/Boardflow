@@ -37,7 +37,7 @@ app.get("/health", async () => ({
 }));
 
 await app.register(roomRoutes(rooms));
-await app.register(aiRoutes(llm));
+await app.register(aiRoutes(llm, rooms));
 await app.register(snapshotRoutes(rooms));
 
 // In production / container builds, serve the built Vite client from the same server

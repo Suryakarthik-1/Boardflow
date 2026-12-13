@@ -10,6 +10,7 @@ import type { Config } from "../config.js";
 
 export interface CompletionInput {
   feature: AIFeature;
+  prompt?: string;
   system: string;
   user: string;
   /** Typed canvas, used by the mock to produce deterministic results. */
@@ -93,7 +94,7 @@ class OpenAICompatibleProvider implements LLMProvider {
 class MockProvider implements LLMProvider {
   readonly name = "mock";
 
-  async complete({ feature, canvas }: CompletionInput): Promise<string> {
+  async complete({ feature, canvas, prompt }: CompletionInput): Promise<string> {
     const objects = canvas.objects;
     const texts = objects
       .map((o) => o.text?.trim())
@@ -110,7 +111,7 @@ class MockProvider implements LLMProvider {
       case "generate":
         return JSON.stringify({
           feature: "generate",
-          nodes: mockGenerate(texts),
+          nodes: mockGenerate(prompt ? [prompt, ...texts] : texts),
           edges: [],
         });
       case "summary":

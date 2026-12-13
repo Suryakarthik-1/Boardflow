@@ -1,5 +1,6 @@
 import { useMemo, type CSSProperties } from "react";
 import { Tldraw, type TLComponents } from "tldraw";
+import { getAssetUrlsByImport } from "@tldraw/assets/imports.vite";
 import "tldraw/tldraw.css";
 import { useRoomSync } from "./sync/useRoomSync";
 import {
@@ -7,6 +8,8 @@ import {
   CustomSharePanel,
   CustomTopPanel,
 } from "./canvas/CanvasHeader";
+
+const assetUrls = getAssetUrlsByImport();
 
 /**
  * The collaborative canvas. Reads the room + share token from the URL, connects
@@ -50,7 +53,7 @@ export default function Editor() {
         name={name}
         provider={sync.provider}
       >
-        <Tldraw store={sync.store} components={customComponents} />
+        <Tldraw store={sync.store} components={customComponents} assetUrls={assetUrls} />
       </CanvasRoomProvider>
     </div>
   );

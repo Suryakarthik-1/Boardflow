@@ -10,6 +10,8 @@ import {
 import { createPortal } from "react-dom";
 import { CenteredTopPanelContainer } from "tldraw";
 import type { WebsocketProvider } from "y-websocket";
+import { CanvasAI } from "./CanvasAI";
+import { CanvasHistory } from "./CanvasHistory";
 
 interface Collaborator {
   id: string;
@@ -94,13 +96,13 @@ export function CustomTopPanel() {
 
   return (
     <CenteredTopPanelContainer>
-      <div style={topPanelStyle}>
+      <div className="board-title" style={topPanelStyle}>
         <a href="/" style={homeLinkStyle} title="Back to Home">
           <span style={{ fontSize: "14px" }}>←</span>
           <span style={{ fontWeight: 700, letterSpacing: "-0.01em" }}>Boardflow</span>
         </a>
         <span style={dividerStyle}>/</span>
-        <span style={roomTitleStyle} title={roomName}>{roomName}</span>
+        <span className="board-room-name" style={roomTitleStyle} title={roomName}>{roomName}</span>
         <span
           style={{
             ...statusDotStyle,
@@ -119,7 +121,7 @@ export function CustomTopPanel() {
  * completely eliminating overlapping with canvas tools.
  */
 export function CustomSharePanel() {
-  const { token, name: currentName, provider } = useCanvasRoom();
+  const { roomId, token, name: currentName, provider } = useCanvasRoom();
   const [showShare, setShowShare] = useState(false);
   const [copied, setCopied] = useState(false);
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
@@ -178,10 +180,12 @@ export function CustomSharePanel() {
 
   return (
     <>
-      <div className="tlui-share-zone" style={shareZoneStyle}>
+      <div className="tlui-share-zone board-actions" style={shareZoneStyle}>
+        <CanvasAI roomId={roomId} token={token} />
+        <CanvasHistory roomId={roomId} token={token} provider={provider} />
         {/* Active Collaborators Avatars */}
         {collaborators.length > 0 && (
-          <div style={avatarGroupStyle}>
+          <div className="board-avatars" style={avatarGroupStyle}>
             {collaborators.map((c, i) => (
               <div
                 key={`${c.id}-${i}`}
@@ -298,12 +302,10 @@ const topPanelStyle: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: "8px",
-  background: "rgba(6, 42, 36, 0.88)",
-  backdropFilter: "blur(12px)",
+  background: "var(--color-panel)",
   padding: "5px 12px",
   borderRadius: "8px",
-  border: "1px solid rgba(245, 245, 240, 0.14)",
-  boxShadow: "0 2px 10px rgba(0, 0, 0, 0.18)",
+  border: "1px solid var(--color-divider)",
   pointerEvents: "all",
   marginTop: "4px",
 };
@@ -312,18 +314,18 @@ const homeLinkStyle: CSSProperties = {
   display: "flex",
   alignItems: "center",
   gap: "6px",
-  color: "#f5f5f0",
+  color: "var(--color-text)",
   textDecoration: "none",
   fontSize: "13px",
 };
 
 const dividerStyle: CSSProperties = {
-  color: "rgba(245, 245, 240, 0.28)",
+  color: "var(--color-text-3)",
   fontSize: "13px",
 };
 
 const roomTitleStyle: CSSProperties = {
-  color: "#d9f1e5",
+  color: "var(--color-text)",
   fontSize: "12px",
   fontWeight: 500,
   maxWidth: "180px",
@@ -352,24 +354,19 @@ const shareButtonStyle: CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: "6px",
-  background: "#62d6a0",
-  color: "#062a24",
-  border: "none",
+  background: "#ffe06d",
+  color: "#20211d",
+  border: "1px solid #c4a13d",
   borderRadius: "8px",
   padding: "6px 12px",
   fontSize: "12px",
   fontWeight: 700,
   cursor: "pointer",
-  boxShadow: "0 2px 8px rgba(0, 0, 0, 0.16)",
-  transition: "all 0.15s ease",
   lineHeight: "1",
 };
 
 const avatarGroupStyle: CSSProperties = {
-  display: "inline-flex",
   alignItems: "center",
-  background: "rgba(6, 42, 36, 0.88)",
-  backdropFilter: "blur(12px)",
   padding: "3px 6px",
   borderRadius: "8px",
   border: "1px solid rgba(245, 245, 240, 0.14)",
@@ -451,6 +448,7 @@ const inputGroupStyle: CSSProperties = {
 
 const inputStyle: CSSProperties = {
   flex: 1,
+  minWidth: 0,
   background: "#062a24",
   border: "1px solid rgba(245, 245, 240, 0.18)",
   borderRadius: "8px",

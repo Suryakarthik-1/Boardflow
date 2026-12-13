@@ -87,8 +87,10 @@ typo in `.env` fails loudly. Every service has an in-memory fallback.
 
 ## Status / notable gaps
 
-- The **tldraw ↔ Yjs binding is not implemented yet**: `packages/client/src/Editor.tsx`
-  renders a bare `<Tldraw />`. The server-side pieces (sync, presence,
-  persistence, pub/sub, snapshots, AI) are complete; wiring the client store to
-  Yjs for multiplayer + offline is the next slice.
-- Embeddings / vector search is scaffolded in config but not implemented.
+- `Editor.tsx` connects the tldraw store to Yjs. Fresh clients wait for the
+  server-owned nested record map; cached clients can edit during disconnects.
+- **AI** and **History** live in the canvas share toolbar. Their REST endpoints
+  use the room's share token as a Bearer credential. A restore is a new,
+  undoable document edit, not an application of old bytes to the live Yjs doc.
+- Keep deployments single-instance: Redis fan-out is scaffolded but not wired
+  into the server entry point. Embeddings and vector search remain unimplemented.

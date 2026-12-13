@@ -22,6 +22,7 @@ export async function runAIFeature(
   const { system, user } = buildPrompt(req);
   const raw = await provider.complete({
     feature: req.feature,
+    prompt: req.prompt,
     system,
     user,
     canvas: req.canvas,

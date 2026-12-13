@@ -1,4 +1,4 @@
-import type { CreateRoomResponse } from "@boardflow/shared";
+import { AIResultSchema, type AIRequest, type CreateRoomResponse } from "@boardflow/shared";
 
 /** Create a room on the server and get back its share link. */
 export async function createRoom(
@@ -20,4 +20,25 @@ export async function createRoom(
 /** The `/canvas/<roomId>` URL with the share token and guest name in the query. */
 export function canvasUrl(roomId: string, token: string, name: string): string {
   return `/canvas/${roomId}?${new URLSearchParams({ token, name }).toString()}`;
+}
+
+export async function boardRequest(roomId: string, token: string, path: string, data?: unknown) {
+  const res = await fetch(`/api/rooms/${encodeURIComponent(roomId)}/${path}`, {
+    method: data === undefined ? "GET" : "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(data === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error ?? `Board request failed (${res.status})`);
+  }
+  return res;
+}
+
+export async function runBoardAI(roomId: string, token: string, request: AIRequest) {
+  const res = await boardRequest(roomId, token, "ai", request);
+  return AIResultSchema.parse(await res.json());
 }

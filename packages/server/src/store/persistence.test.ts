@@ -31,7 +31,7 @@ describe("InMemoryPersistence", () => {
     };
     await p.saveSnapshot(snapshot, new Uint8Array([9, 9]));
     expect(await p.listSnapshots("r1")).toEqual([snapshot]);
-    expect(Array.from((await p.loadSnapshot("s1"))!)).toEqual([9, 9]);
+    expect(Array.from((await p.loadSnapshot("r1", "s1"))!)).toEqual([9, 9]);
 
     await p.disconnect();
   });
