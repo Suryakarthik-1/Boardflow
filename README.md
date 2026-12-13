@@ -1,5 +1,7 @@
 # Boardflow
 
+![Boardflow demo: two guests share a canvas, preview an AI-generated sticky note, and see it sync after insertion.](docs/boardflow-demo.gif)
+
 <p align="center">
   <img alt="Node ≥20" src="https://img.shields.io/badge/node-%3E%3D20-brightgreen">
   <img alt="TypeScript" src="https://img.shields.io/badge/typescript-5.7-blue">
