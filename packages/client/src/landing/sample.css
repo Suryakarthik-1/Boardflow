@@ -1,0 +1,7 @@
+.bf-sample { display: flex; flex-direction: column; height: 100%; color: #152d2a; background: #f8f7f1; }
+.bf-sample header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 20px; padding: 4px clamp(12px, 3vw, 40px) 8px; border-bottom: 1px solid #deddd3; }
+.bf-sample h1 { font-size: 17px; margin: 0; }
+.bf-sample a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-underline-offset: 4px; }
+.bf-sample small { margin-left: auto; color: #445954; }
+.bf-sample-canvas { flex: 1; position: relative; min-height: 0; }
+@media (max-width: 480px) { .bf-sample small { flex-basis: 100%; margin-left: 0; } }
