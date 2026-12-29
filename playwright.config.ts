@@ -13,7 +13,7 @@ export default defineConfig({
   reporter: "list",
   use: {
     baseURL: external ?? (production ? "http://127.0.0.1:8080" : "http://localhost:5173"),
-    trace: "on-first-retry",
+    trace: "retain-on-failure",
   },
   webServer: external ? undefined : [
     {

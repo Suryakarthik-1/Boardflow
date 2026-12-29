@@ -2,12 +2,12 @@ import {
   useState,
   useEffect,
   useMemo,
+  useRef,
   createContext,
   useContext,
   type ReactNode,
   type CSSProperties,
 } from "react";
-import { createPortal } from "react-dom";
 import { CenteredTopPanelContainer } from "tldraw";
 import type { WebsocketProvider } from "y-websocket";
 import { CanvasAI } from "./CanvasAI";
@@ -124,7 +124,7 @@ export function CustomTopPanel() {
  */
 export function CustomSharePanel() {
   const { roomId, token, name: currentName, provider } = useCanvasRoom();
-  const [showShare, setShowShare] = useState(false);
+  const shareDialog = useRef<HTMLDialogElement>(null);
   const [copied, setCopied] = useState(false);
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
 
@@ -211,7 +211,7 @@ export function CustomSharePanel() {
         <button
           type="button"
           style={shareButtonStyle}
-          onClick={() => setShowShare(true)}
+          onClick={() => shareDialog.current?.showModal()}
           aria-label="Share this board"
           title="Share board link"
         >
@@ -220,59 +220,20 @@ export function CustomSharePanel() {
         </button>
       </div>
 
-      {/* Share Modal Dialog - Portaled to document.body to avoid clipping */}
-      {showShare &&
-        createPortal(
-          <div style={modalBackdropStyle} onClick={() => setShowShare(false)}>
-            <div style={modalCardStyle} onClick={(e) => e.stopPropagation()}>
-              <div style={modalHeaderStyle}>
-                <div>
-                  <h3 style={modalTitleStyle}>Share board</h3>
-                  <p style={modalSubtitleStyle}>
-                    Anyone with this link can view and collaborate in real-time.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  style={closeButtonStyle}
-                  onClick={() => setShowShare(false)}
-                  aria-label="Close dialog"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <div style={inputGroupStyle}>
-                <input
-                  type="text"
-                  readOnly
-                  value={shareUrl}
-                  style={inputStyle}
-                  onFocus={(e) => e.target.select()}
-                />
-                <button
-                  type="button"
-                  style={{
-                    ...copyButtonStyle,
-                    background: copied ? "#3fb98a" : "#62d6a0",
-                    color: "#062a24",
-                  }}
-                  onClick={handleCopy}
-                >
-                  {copied ? "Copied! ✓" : "Copy link"}
-                </button>
-              </div>
-
-              <div style={metaFooterStyle}>
-                <span style={badgeStyle}>Role: Editor</span>
-                <span style={userNoticeStyle}>
-                  You are drawing as <strong>{currentName}</strong>
-                </span>
-              </div>
-            </div>
-          </div>,
-          document.body
-        )}
+      <dialog ref={shareDialog} className="board-dialog" aria-label="Share board"
+        onKeyDown={(event) => event.stopPropagation()}>
+        <header>
+          <h2>Share board</h2>
+          <button type="button" onClick={() => shareDialog.current?.close()} aria-label="Close dialog">×</button>
+        </header>
+        <p>Anyone with this link can view and collaborate in real time.</p>
+        <div style={inputGroupStyle}>
+          <input aria-label="Board share link" type="text" readOnly value={shareUrl}
+            style={inputStyle} onFocus={(event) => event.target.select()} />
+          <button type="button" onClick={handleCopy}>{copied ? "Copied! ✓" : "Copy link"}</button>
+        </div>
+        <p>You are drawing as <strong>{currentName}</strong>.</p>
+      </dialog>
     </>
   );
 }
@@ -388,60 +349,6 @@ const avatarStyle: CSSProperties = {
   userSelect: "none",
 };
 
-const modalBackdropStyle: CSSProperties = {
-  position: "fixed",
-  inset: 0,
-  background: "rgba(0, 0, 0, 0.55)",
-  backdropFilter: "blur(4px)",
-  zIndex: 10000,
-  display: "grid",
-  placeItems: "center",
-  padding: "20px",
-};
-
-const modalCardStyle: CSSProperties = {
-  background: "#073d35",
-  border: "1px solid rgba(245, 245, 240, 0.16)",
-  borderRadius: "14px",
-  padding: "24px",
-  width: "100%",
-  maxWidth: "480px",
-  boxShadow: "0 16px 40px rgba(0, 0, 0, 0.4)",
-  color: "#f5f5f0",
-  fontFamily: "inherit",
-};
-
-const modalHeaderStyle: CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "flex-start",
-  marginBottom: "16px",
-};
-
-const modalTitleStyle: CSSProperties = {
-  margin: 0,
-  fontSize: "18px",
-  fontWeight: 700,
-  color: "#f5f5f0",
-};
-
-const modalSubtitleStyle: CSSProperties = {
-  margin: "6px 0 0 0",
-  fontSize: "13px",
-  color: "#d9f1e5",
-  opacity: 0.85,
-};
-
-const closeButtonStyle: CSSProperties = {
-  background: "transparent",
-  border: "none",
-  color: "rgba(245, 245, 240, 0.6)",
-  fontSize: "16px",
-  cursor: "pointer",
-  padding: "4px 8px",
-  borderRadius: "6px",
-};
-
 const inputGroupStyle: CSSProperties = {
   display: "flex",
   gap: "8px",
@@ -449,46 +356,4 @@ const inputGroupStyle: CSSProperties = {
   marginBottom: "16px",
 };
 
-const inputStyle: CSSProperties = {
-  flex: 1,
-  minWidth: 0,
-  background: "#062a24",
-  border: "1px solid rgba(245, 245, 240, 0.18)",
-  borderRadius: "8px",
-  padding: "10px 12px",
-  color: "#f5f5f0",
-  fontSize: "13px",
-  outline: "none",
-};
-
-const copyButtonStyle: CSSProperties = {
-  border: "none",
-  borderRadius: "8px",
-  padding: "10px 16px",
-  fontWeight: 700,
-  fontSize: "13px",
-  cursor: "pointer",
-  whiteSpace: "nowrap",
-  transition: "background 0.2s ease",
-};
-
-const metaFooterStyle: CSSProperties = {
-  display: "flex",
-  justifyContent: "space-between",
-  alignItems: "center",
-  paddingTop: "12px",
-  borderTop: "1px solid rgba(245, 245, 240, 0.1)",
-  fontSize: "12px",
-};
-
-const badgeStyle: CSSProperties = {
-  background: "rgba(98, 214, 160, 0.14)",
-  color: "#62d6a0",
-  padding: "3px 8px",
-  borderRadius: "4px",
-  fontWeight: 600,
-};
-
-const userNoticeStyle: CSSProperties = {
-  color: "rgba(245, 245, 240, 0.7)",
-};
+const inputStyle: CSSProperties = { flex: 1, minWidth: 0 };

@@ -57,6 +57,12 @@ test("board actions remain reachable on a phone", async ({ page, request }) => {
     const button = page.getByRole("button", { name: action, exact: true });
     await expect(button).toBeInViewport({ ratio: 1 });
     await button.click();
+    if (action === "Share this board") {
+      await expect(page.getByRole("dialog", { name: "Share board" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(button).toBeFocused();
+      continue;
+    }
     await page.getByRole("button", { name: close, exact: true }).click();
   }
 });
