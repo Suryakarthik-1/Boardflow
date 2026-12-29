@@ -47,9 +47,11 @@ These were captured from a local Boardflow instance using a sample website launc
 
 ### Start a board
 
-Open `http://localhost:5173` and click **Start a board**. The workshop on the home page is a preview; the button opens a blank, editable board.
+Open `http://localhost:5173` and click **Start a board** for a blank, shareable board. Click **Try the sample** to edit the website launch workshop without creating a room. Sample edits are local and reset on reload.
 
-![The Boardflow home page with a website launch workshop preview and a Start a board button.](docs/screenshots/landing.webp)
+![The Boardflow home page with a workshop preview and separate actions for a new board and the sample.](docs/screenshots/landing.webp)
+
+![The editable website launch sample with six notes organized into Questions, Decisions and Next steps.](docs/screenshots/workshop-sample.webp)
 
 ### Edit together
 
@@ -326,9 +328,11 @@ Canvas Editor ◄── Apply Yjs Transaction ◄─────── Validated
 ```
 
 Supported LLM Backends:
-- **DeepSeek** (`deepseek-chat`): High performance, cost-effective reasoning.
-- **OpenAI** (`gpt-4o-mini`, `gpt-4o`): Standard OpenAI-compatible API.
+- **DeepSeek** (`deepseek-flash`): V4.1 Flash through Chat Completions in JSON mode.
+- **OpenAI** (`gpt-6.3-astra`): OpenAI Responses API with response storage disabled. Set `OPENAI_MODEL=gpt-6.2-sol` for a lower-cost alternative.
 - **Mock Provider**: Deterministic local generator for zero-cost development and automated testing.
+
+Model defaults were checked against the [OpenAI changelog](https://developers.openai.com/api/docs/changelog) and [DeepSeek changelog](https://api-docs.deepseek.com/updates/). Existing deployments that explicitly set a model keep that override. If a provider is enabled, Canvas AI sends the requested operation and board context to it; the local sample never calls a model.
 
 ---
 
@@ -388,9 +392,9 @@ REDIS_URL=redis://...
 # AI Provider ("deepseek" | "openai" | "mock")
 AI_PROVIDER=mock
 DEEPSEEK_API_KEY=
-DEEPSEEK_MODEL=deepseek-chat
+DEEPSEEK_MODEL=deepseek-flash
 OPENAI_API_KEY=
-OPENAI_MODEL=gpt-4o-mini
+OPENAI_MODEL=gpt-6.3-astra
 ```
 
 ---
@@ -430,7 +434,9 @@ npm run test:e2e -- --workers=1 e2e/multi-instance.spec.ts
 
 ## Deployment
 
-The multi-stage Docker build serves the React frontend and WebSocket backend on one port. The container and both platform configurations use `/health`. The built image can run locally without credentials; hosted deployments require a provider account and are separate from local verification.
+GitHub Actions runs type checks, unit tests, a dependency audit, the production build, and Chromium/Firefox browser tests against two servers backed by MongoDB and Redis. To reproduce the browser job, start local test-only MongoDB and Redis (`docker compose up -d`), then run `npm run build && bash scripts/test-production.sh --workers=1` after installing the Playwright browsers. See [DESIGN.md](DESIGN.md) for the visual conventions.
+
+The multi-stage Docker build serves the React frontend and WebSocket backend on one port. The container and hosting configurations use `/health`. The built image can run locally without credentials; hosted deployments require a provider account and are separate from local verification.
 
 ### Deploy on Render (Recommended, Free Tier)
 
@@ -448,6 +454,16 @@ The multi-stage Docker build serves the React frontend and WebSocket backend on 
 2. Click **New Project** → **Deploy from GitHub repo**.
 3. Select `Boardflow` — Railway reads `Dockerfile` & `railway.json` and deploys automatically.
 4. Under the service **Settings** → **Networking**, click **Generate Domain**.
+
+### Deploy on DigitalOcean App Platform
+
+The [.do/app.yaml](.do/app.yaml) spec provisions a single web service using the same Dockerfile as Render and Railway. It keeps the SPA, API and WebSocket on one HTTPS origin. DigitalOcean lists this instance size at **$5/month**, excluding external databases and AI usage. GitHub source authorization and a DigitalOcean billing account are required.
+
+1. Install `doctl` and sign in to your DigitalOcean account. Review the spec, then run `doctl apps create --spec .do/app.yaml`.
+2. In the service’s environment settings, set `MONGODB_URI` as a runtime secret before storing real boards. The default mock/demo setup without MongoDB loses board data on restart. Add a secret `REDIS_URL` only if you intentionally want to synchronize instances using the same MongoDB database and Redis endpoint.
+3. Check `/health`, open a test board, and verify that a second browser can join and edit it. If this is a separate demo, use a different `MONGODB_DB` from your existing deployment; the spec does not migrate Render or Railway data.
+
+`deploy_on_push` is off for this additional host; release a tested revision from the DigitalOcean dashboard. Existing Render and Railway configs are unchanged.
 
 ### Deploy via Docker locally or VPS
 

@@ -47,6 +47,8 @@ test("canvas controls draw with no third-party assets", async ({ page, request, 
 test("board actions remain reachable on a phone", async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto(await createBoard(request));
+  // Firefox and Chromium can pick differently sized fallback fonts on CI hosts.
+  await page.addStyleTag({ content: ".board-actions button { font-family: monospace !important; font-size: 16px !important; }" });
   for (const [action, close] of [
     ["Canvas AI", "Close Canvas AI"], ["Version history", "Close Version history"],
     ["Board comments", "Close Board comments"], ["Search board", "Close Search board"],
@@ -55,6 +57,12 @@ test("board actions remain reachable on a phone", async ({ page, request }) => {
     const button = page.getByRole("button", { name: action, exact: true });
     await expect(button).toBeInViewport({ ratio: 1 });
     await button.click();
+    if (action === "Share this board") {
+      await expect(page.getByRole("dialog", { name: "Share board" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(button).toBeFocused();
+      continue;
+    }
     await page.getByRole("button", { name: close, exact: true }).click();
   }
 });

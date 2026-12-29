@@ -22,9 +22,9 @@ const envSchema = z.object({
   AI_PROVIDER: z.enum(["deepseek", "openai", "mock"]).default("mock"),
   DEEPSEEK_API_KEY: z.string().optional(),
   DEEPSEEK_BASE_URL: z.string().default("https://api.deepseek.com"),
-  DEEPSEEK_MODEL: z.string().default("deepseek-chat"),
+  DEEPSEEK_MODEL: z.string().default("deepseek-flash"),
   OPENAI_API_KEY: z.string().optional(),
-  OPENAI_MODEL: z.string().default("gpt-4o-mini"),
+  OPENAI_MODEL: z.string().default("gpt-6.3-astra"),
 
   // Embeddings — hosted, OpenAI-compatible endpoint (DeepSeek has none).
   EMBEDDING_PROVIDER: z.enum(["openai-compatible", "mock"]).default("mock"),

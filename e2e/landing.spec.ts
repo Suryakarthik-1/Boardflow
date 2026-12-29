@@ -24,3 +24,18 @@ test("home fits narrow screens and exposes a retry when creation fails", async (
   await expect(page.getByRole("alert")).toContainText("Couldn't create a board");
   await expect(start).toBeEnabled();
 });
+
+test("workshop sample opens an editable canvas without creating a shared room", async ({ page }) => {
+  let roomRequests = 0;
+  await page.route("**/api/rooms**", (route) => {
+    roomRequests++;
+    return route.abort();
+  });
+  await page.goto("/");
+  await page.getByRole("link", { name: "Try the sample" }).click();
+  await expect(page).toHaveURL(/\/sample$/);
+  await expect(page.getByText("Local demo · changes aren’t saved")).toBeVisible();
+  await expect(page.locator(".tl-shape").filter({ hasText: "Test signup on a phone" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeVisible();
+  expect(roomRequests).toBe(0);
+});

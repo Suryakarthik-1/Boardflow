@@ -4,8 +4,7 @@ import type { Config } from "../config.js";
 /**
  * The LLM is provider-agnostic so the app runs with a deterministic `mock`
  * provider (no key, no network) during development, and a real model in
- * production. DeepSeek exposes an OpenAI-compatible chat API, so one client
- * implementation covers both.
+ * production. OpenAI uses Responses; DeepSeek uses Chat Completions.
  */
 
 export interface CompletionInput {
@@ -60,33 +59,55 @@ class OpenAICompatibleProvider implements LLMProvider {
     if (!this.opts.apiKey) {
       throw new Error(`missing API key for LLM provider "${this.opts.name}"`);
     }
-    const res = await fetch(`${this.opts.baseUrl}/chat/completions`, {
+    const openai = this.name === "openai";
+    const endpoint = openai ? "responses" : "chat/completions";
+    const res = await fetch(`${this.opts.baseUrl.replace(/\/+$/, "")}/${endpoint}`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${this.opts.apiKey}`,
       },
-      body: JSON.stringify({
+      signal: AbortSignal.timeout(45_000),
+      body: JSON.stringify(openai ? {
+        model: this.opts.model,
+        instructions: system,
+        input: user,
+        store: false,
+        text: { format: { type: "json_object" } },
+        max_output_tokens: 4096,
+      } : {
         model: this.opts.model,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
         ],
-        // Ask for JSON so the response is machine-parseable (DeepSeek supports
-        // this in JSON mode, as does OpenAI).
         response_format: { type: "json_object" },
-        temperature: 0.2,
+        thinking: { type: "disabled" },
+        max_tokens: 4096,
       }),
     });
 
     if (!res.ok) {
-      throw new Error(`LLM request failed (${res.status}): ${await res.text()}`);
+      await res.body?.cancel();
+      throw new Error(`${this.name} returned HTTP ${res.status}`);
     }
 
-    const data = (await res.json()) as {
-      choices: { message: { content: string } }[];
-    };
-    return data.choices[0]?.message.content ?? "";
+    // Upstream bodies can contain board text; don't include them in errors.
+    const data = (await res.json().catch(() => null)) as {
+      status?: string;
+      output?: { type: string; content?: { type: string; text?: string }[] }[];
+      choices?: { finish_reason?: string; message?: { content?: string } }[];
+    } | null;
+    const choice = data?.choices?.[0];
+    const text = openai
+      ? data?.status === "completed" && Array.isArray(data.output) && data.output.flatMap((item) =>
+        item?.type === "message" && Array.isArray(item.content)
+          ? item.content.filter((part) => part?.type === "output_text").map((part) => part.text)
+          : [],
+      ).join("")
+      : choice?.finish_reason === "stop" && choice.message?.content;
+    if (typeof text !== "string" || !text.trim()) throw new Error(`${this.name}: No completed JSON output`);
+    return text;
   }
 }
 

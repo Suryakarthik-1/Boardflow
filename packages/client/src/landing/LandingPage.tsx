@@ -1,12 +1,8 @@
 import { useOpenBoard } from "./useOpenBoard";
+import { workshopLanes } from "./workshop";
 import "./landing.css";
 
 const sourceUrl = "https://github.com/Suryakarthik-1/Boardflow";
-const lanes = [
-  { title: "Questions", notes: ["What should the homepage say first?", "Who can review the mobile draft?"] },
-  { title: "Decisions", notes: ["Lead with a product walkthrough", "Keep the signup form to one field"] },
-  { title: "Next steps", notes: ["Draft the new headline", "Test signup on a phone"] },
-];
 
 export default function LandingPage() {
   const { open, pending, error } = useOpenBoard();
@@ -27,21 +23,24 @@ export default function LandingPage() {
             <p className="bf-kicker">The shared whiteboard</p>
             <h1 id="home-title">A whiteboard <em>for work in progress.</em></h1>
             <p className="bf-lede">Sketch a flow, sort out a launch plan, or run a workshop. Share the link and let everyone work on the same board.</p>
-            <button type="button" className="bf-start" onClick={open} disabled={pending}>
-              {pending ? "Creating board…" : "Start a board"}<span aria-hidden="true">↗</span>
-            </button>
+            <div className="bf-actions">
+              <button type="button" className="bf-start" onClick={open} disabled={pending}>
+                {pending ? "Creating board…" : "Start a board"}<span aria-hidden="true">↗</span>
+              </button>
+              <a href="/sample">Try the sample</a>
+            </div>
             {error ? <p className="bf-feedback" role="alert">{error}</p> : <p className="bf-feedback">No account needed.</p>}
           </div>
 
           <figure className="bf-example" aria-label="Website launch workshop example">
             <figcaption className="bf-example-bar">
-              <span>Website launch</span><span>Example board</span>
+              <span>Website launch</span><span>WORKSHOP / 01</span>
             </figcaption>
             <div className="bf-example-paper">
               <p className="bf-kicker">Launch workshop</p>
               <p className="bf-example-title">What ships on Friday?</p>
               <div className="bf-lanes">
-                {lanes.map(({ title, notes }, i) => (
+                {workshopLanes.map(({ title, notes }, i) => (
                   <section className="bf-lane" key={title}>
                     <h2><span aria-hidden="true">0{i + 1}</span> {title}</h2>
                     <ul>{notes.map((note) => <li key={note}>{note}</li>)}</ul>

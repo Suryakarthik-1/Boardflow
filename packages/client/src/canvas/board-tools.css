@@ -40,7 +40,8 @@
 .board-comments-list p { margin: 0 0 8px; white-space: pre-wrap; }
 
 @media (max-width: 620px) {
-  .board-actions { position: fixed; top: 46px; right: 0; gap: 4px; }
+  /* Bound the toolbar to the viewport; font metrics must not push actions offscreen. */
+  .board-actions { position: fixed; top: 46px; right: 0; max-inline-size: 100vw; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
   .board-actions button { min-height: 44px; min-width: 44px; }
   .board-actions > .board-tool { font-size: 12px; padding-inline: 6px; }
   .board-actions > button > svg { display: none; }
